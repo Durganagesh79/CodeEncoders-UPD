@@ -436,7 +436,14 @@ export const AnalyzePage: React.FC<AnalyzePageProps> = ({ settings, onToggleThem
                   >
                     Retry
                   </Button>
-                  {apiError.code === 'API_KEY_MISSING' && (
+                  {[
+                    'API_KEY_MISSING',
+                    'AI_SERVICE_UNAVAILABLE',
+                    'QUOTA_EXCEEDED',
+                    'AI_TIMEOUT',
+                    'AI_NETWORK_ERROR',
+                    'INVALID_AI_RESPONSE',
+                  ].includes(apiError.code) && (
                     <Button
                       type="button"
                       size="sm"

@@ -109,6 +109,23 @@ def test_gemini_error_network_returns_503():
     assert res.json()["detail"]["code"] == "AI_NETWORK_ERROR"
 
 
+def test_gemini_transient_503_retries_fallback_and_reports_service_unavailable():
+    cfg = Settings(gemini_api_key="valid-looking-key-12345", gemini_model="gemini-3.5-flash-lite")
+    with patch("app.routers.analyze.get_settings", return_value=cfg), patch(
+        "app.services.ai_engine.time.sleep"
+    ), patch("app.services.ai_engine.genai.Client") as mock_client_cls:
+        mock_client_cls.return_value.models.generate_content.side_effect = RuntimeError(
+            "503 UNAVAILABLE. This model is currently experiencing high demand."
+        )
+        res = client.post(
+            "/api/analyze",
+            json={"request_text": "Build a website", "demo_mode": False},
+        )
+    assert res.status_code == 503
+    assert res.json()["detail"]["code"] == "AI_SERVICE_UNAVAILABLE"
+    assert mock_client_cls.return_value.models.generate_content.call_count == 3
+
+
 def test_rate_limiter_blocks_excess_requests():
     limiter = SlidingWindowRateLimiter(max_requests_per_minute=2)
 

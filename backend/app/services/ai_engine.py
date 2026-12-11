@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime, timezone
@@ -93,6 +94,32 @@ def _safe_priority(val: Any) -> Priority:
 
 
 FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite"
+TRANSIENT_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-flash-lite-latest",
+)
+
+
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    exc_name = type(exc).__name__
+    if exc_name in {"ServerError", "RemoteProtocolError", "ReadError", "ReadTimeout"}:
+        return True
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "503",
+            "unavailable",
+            "high demand",
+            "overloaded",
+            "502",
+            "504",
+            "500 internal",
+            "remoteprotocolerror",
+        )
+    )
 
 
 def _call_gemini_json(
@@ -103,6 +130,11 @@ def _call_gemini_json(
     timeout_seconds: int,
 ) -> Dict[str, Any]:
     active_model = model
+    fallback_chain: List[str] = []
+    for candidate in (model, *TRANSIENT_FALLBACK_MODELS):
+        if candidate and candidate not in fallback_chain:
+            fallback_chain.append(candidate)
+    fallback_idx = 0
 
     def _invoke(target_model: str) -> str:
         response = client.models.generate_content(
@@ -117,7 +149,8 @@ def _call_gemini_json(
         return response.text or ""
 
     last_error: Optional[Exception] = None
-    for attempt in range(2):
+    attempt = 0
+    while attempt < 3:
         executor = ThreadPoolExecutor(max_workers=1)
         try:
             future = executor.submit(_invoke, active_model)
@@ -126,12 +159,13 @@ def _call_gemini_json(
         except FuturesTimeoutError as exc:
             last_error = exc
             logger.warning("Gemini call timed out on model=%s attempt=%d", active_model, attempt + 1)
-            if attempt == 1:
+            if attempt >= 1:
                 raise AIServiceError(
                     "AI_TIMEOUT",
                     "The AI analysis request timed out. Please retry.",
                     status_code=504,
                 ) from exc
+            attempt += 1
         except Exception as exc:
             msg = str(exc).lower()
             if "api key" in msg or "permission_denied" in msg or "unauthenticated" in msg or "401" in msg:
@@ -150,6 +184,7 @@ def _call_gemini_json(
                 logger.warning("Gemini model=%s unavailable (404): %s", active_model, exc)
                 if attempt == 0 and active_model != FALLBACK_GEMINI_MODEL:
                     active_model = FALLBACK_GEMINI_MODEL
+                    attempt += 1
                     continue
                 raise AIServiceError(
                     "MODEL_NOT_FOUND",
@@ -158,21 +193,44 @@ def _call_gemini_json(
                 ) from exc
             if "getaddrinfo" in msg or "connecterror" in msg or "connection" in msg:
                 logger.warning("Gemini network connection error: %s", type(exc).__name__)
-                if attempt == 1:
+                if attempt >= 1:
                     raise AIServiceError(
                         "AI_NETWORK_ERROR",
                         "Unable to reach the Gemini API over the network. Check your internet connection or use Demo Mode.",
                         status_code=503,
                     ) from exc
+                attempt += 1
                 continue
+            if _is_transient_gemini_error(exc):
+                last_error = exc
+                logger.warning(
+                    "Gemini transient error on model=%s attempt=%d: %s",
+                    active_model,
+                    attempt + 1,
+                    type(exc).__name__,
+                )
+                if attempt >= 2:
+                    raise AIServiceError(
+                        "AI_SERVICE_UNAVAILABLE",
+                        "The Gemini AI service is temporarily experiencing high demand. Please retry in a few seconds or switch to Demo Mode.",
+                        status_code=503,
+                    ) from last_error
+                time.sleep(0.6 * (attempt + 1))
+                if fallback_idx + 1 < len(fallback_chain):
+                    fallback_idx += 1
+                    active_model = fallback_chain[fallback_idx]
+                attempt += 1
+                continue
+
             last_error = exc
             logger.warning("Gemini parse/response error on attempt=%d: %s", attempt + 1, type(exc).__name__)
-            if attempt == 1:
+            if attempt >= 1:
                 raise AIServiceError(
                     "INVALID_AI_RESPONSE",
                     "The AI service returned an unreadable or invalid response. Please try again.",
                     status_code=502,
                 ) from last_error
+            attempt += 1
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
