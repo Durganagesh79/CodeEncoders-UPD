@@ -7,9 +7,11 @@ import {
 } from '../types/analysis';
 
 function resolveApiBaseUrl(): string {
-  const configured =
-    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
-    'http://localhost:8000';
+  const raw = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+  if (!raw || raw === '/') {
+    return '';
+  }
+  const configured = raw.replace(/\/$/, '');
   if (typeof window !== 'undefined') {
     if (window.location.hostname === '127.0.0.1' && configured.includes('://localhost')) {
       return configured.replace('://localhost', '://127.0.0.1');

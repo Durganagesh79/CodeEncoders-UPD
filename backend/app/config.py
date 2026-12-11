@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     google_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     frontend_origin: str = "http://localhost:5173"
+    cors_origin_regex: str = ""
     database_url: str = "sqlite:///./briefready.db"
     rate_limit_per_minute: int = 30
     ai_timeout_seconds: int = 45
