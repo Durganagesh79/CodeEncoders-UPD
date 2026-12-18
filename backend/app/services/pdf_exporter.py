@@ -217,7 +217,7 @@ def generate_brief_pdf(analysis: AnalysisResult) -> bytes:
     story.append(Paragraph("Structured Brief Sections", h2_style))
     table_data = [["Section", "Summary / Items"]]
     for sec in analysis.brief.sections:
-        items_text = "<br/>".join(f"&bull; {_safe(i)}" for i in sec.items[:6])
+        items_text = "<br/>".join(f"&bull; {_safe(i)}" for i in sec.items)
         cell_html = f"{_safe(sec.content)}" + (f"<br/>{items_text}" if items_text else "")
         table_data.append(
             [Paragraph(f"<b>{_safe(sec.heading)}</b>", body_style), Paragraph(cell_html, body_style)]

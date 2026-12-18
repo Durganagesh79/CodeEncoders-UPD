@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -30,6 +32,14 @@ def configure_api_key(
     payload: ApiKeyUpdateRequest,
     db: Session = Depends(get_db),
 ) -> HealthResponse:
+    if os.getenv("RENDER") or os.getenv("DISABLE_RUNTIME_KEY_UPDATE", "").lower() == "true":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "RUNTIME_KEY_UPDATE_DISABLED",
+                "message": "Runtime API key updates are disabled on hosted deployments. Configure GEMINI_API_KEY in your hosting environment.",
+            },
+        )
     try:
         updated = save_gemini_api_key(payload.api_key)
     except ValueError as exc:

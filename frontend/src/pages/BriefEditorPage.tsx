@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Save,
@@ -48,9 +48,11 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
   const [copiedBrief, setCopiedBrief] = useState(false);
   const [autosaveLabel, setAutosaveLabel] = useState<string>('Synced');
   const [newItemDrafts, setNewItemDrafts] = useState<Record<string, string>>({});
+  const hasUserEditedRef = useRef(false);
 
   useEffect(() => {
     if (!id) return;
+    hasUserEditedRef.current = false;
     if (initialState && initialState.analysis_id === id) {
       setAnalysis(initialState);
       setTitle(initialState.brief.project_title);
@@ -88,9 +90,9 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
     };
   }, [id, initialState]);
 
-  // Lightweight autosave to localStorage
+  // Lightweight autosave to localStorage after user edits
   useEffect(() => {
-    if (!analysis || !settings.autosaveLocalHistory) return;
+    if (!analysis || !settings.autosaveLocalHistory || !hasUserEditedRef.current) return;
     setAutosaveLabel('Saving...');
     const timer = setTimeout(() => {
       const updated: AnalysisResult = {
@@ -157,10 +159,12 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
     field: 'heading' | 'content',
     value: string,
   ) => {
+    hasUserEditedRef.current = true;
     setSections((prev) => prev.map((s) => (s.id === secId ? { ...s, [field]: value } : s)));
   };
 
   const updateSectionItem = (secId: string, itemIdx: number, value: string) => {
+    hasUserEditedRef.current = true;
     setSections((prev) =>
       prev.map((s) =>
         s.id === secId
@@ -171,6 +175,7 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
   };
 
   const deleteSectionItem = (secId: string, itemIdx: number) => {
+    hasUserEditedRef.current = true;
     setSections((prev) =>
       prev.map((s) =>
         s.id === secId ? { ...s, items: s.items.filter((_, idx) => idx !== itemIdx) } : s,
@@ -181,6 +186,7 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
   const addSectionItem = (secId: string) => {
     const val = (newItemDrafts[secId] || '').trim();
     if (!val) return;
+    hasUserEditedRef.current = true;
     setSections((prev) =>
       prev.map((s) => (s.id === secId ? { ...s, items: [...s.items, val] } : s)),
     );
@@ -189,6 +195,7 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
 
   const handleSave = async () => {
     setSaving(true);
+    hasUserEditedRef.current = false;
     const updatedAnalysis: AnalysisResult = {
       ...analysis,
       project_title: title.trim() || analysis.project_title,
@@ -221,6 +228,7 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
   };
 
   const handleRestore = () => {
+    hasUserEditedRef.current = true;
     const originals = analysis.brief.original_sections.map((s) => ({
       ...s,
       items: [...s.items],
@@ -369,7 +377,10 @@ export const BriefEditorPage: React.FC<BriefEditorPageProps> = ({
             <input
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                hasUserEditedRef.current = true;
+                setTitle(e.target.value);
+              }}
               aria-label="Project Brief Title"
               className="mt-3 w-full rounded-xl border border-transparent bg-transparent font-display text-2xl font-bold text-[#17152D] transition-colors focus:border-[#8B5CF6] focus:bg-[#FAF8F4] focus:px-3 focus:py-1 focus:outline-none sm:text-3xl dark:text-white dark:focus:bg-[#11101E]"
             />

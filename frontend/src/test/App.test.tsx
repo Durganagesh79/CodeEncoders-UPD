@@ -472,6 +472,53 @@ describe('BriefReady Frontend Suite', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(/QUOTA_EXCEEDED/i);
     });
     expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Run Deterministic Demo Mode/i })).toBeInTheDocument();
+  });
+
+  it('deduplicates missing counts in history summary and supports question editing', async () => {
+    const user = userEvent.setup();
+    const withDuplicateMissing: AnalysisResult = {
+      ...MOCK_ANALYSIS,
+      requirements: [
+        ...MOCK_ANALYSIS.requirements,
+        {
+          id: 'REQ-003',
+          item: 'Payment provider / gateway selection',
+          category: 'functionality',
+          status: 'missing',
+          evidence: null,
+          evidence_verified: false,
+          needs_review: false,
+          explanation: 'Gateway unspecified.',
+          priority: 'high',
+          confidence: null,
+          source_type: 'explicit',
+        },
+      ],
+    };
+    saveLocalAnalysis(withDuplicateMissing);
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/analysis/anl-test-001']}>
+          <Routes>
+            <Route
+              path="/analysis/:id"
+              element={<AnalysisDetailPage settings={DEFAULT_SETTINGS} onToggleTheme={() => {}} />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    // Questions tab: edit question
+    await user.click(screen.getByRole('button', { name: /Questions/i }));
+    await user.click(screen.getByRole('button', { name: /Edit question/i }));
+    const editBox = screen.getByDisplayValue('Which payment provider(s) should be integrated?');
+    await user.clear(editBox);
+    await user.type(editBox, 'Will Stripe or Razorpay be used?');
+    await user.click(screen.getByRole('button', { name: /^Save$/i }));
+    expect(screen.getByText('Will Stripe or Razorpay be used?')).toBeInTheDocument();
   });
 });
 

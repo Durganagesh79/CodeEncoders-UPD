@@ -53,9 +53,14 @@ class AnalysisRepository:
     def _counts(analysis: AnalysisResult) -> tuple[int, int, int]:
         confirmed = sum(1 for r in analysis.requirements if r.status == RequirementStatus.CONFIRMED)
         unclear = sum(1 for r in analysis.requirements if r.status == RequirementStatus.UNCLEAR)
-        missing = sum(
-            1 for r in analysis.requirements if r.status == RequirementStatus.MISSING
-        ) + len(analysis.missing_information)
+        missing_reqs = [r for r in analysis.requirements if r.status == RequirementStatus.MISSING]
+        missing_req_names = {r.item.lower().strip() for r in missing_reqs}
+        extra_missing = sum(
+            1
+            for m in analysis.missing_information
+            if m.item.lower().strip() not in missing_req_names
+        )
+        missing = len(missing_req_names) + extra_missing
         return confirmed, unclear, missing
 
     def save(self, analysis: AnalysisResult) -> AnalysisResult:

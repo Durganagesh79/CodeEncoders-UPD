@@ -98,8 +98,15 @@ export function renameLocalAnalysis(analysisId: string, newTitle: string): void 
 export function toHistorySummary(a: AnalysisResult): HistorySummary {
   const confirmed = a.requirements.filter((r) => r.status === 'confirmed').length;
   const unclear = a.requirements.filter((r) => r.status === 'unclear').length;
-  const missing =
-    a.requirements.filter((r) => r.status === 'missing').length + a.missing_information.length;
+  const missingReqNames = new Set(
+    a.requirements
+      .filter((r) => r.status === 'missing')
+      .map((r) => r.item.toLowerCase().trim()),
+  );
+  const extraMissing = a.missing_information.filter(
+    (m) => !missingReqNames.has(m.item.toLowerCase().trim()),
+  ).length;
+  const missing = missingReqNames.size + extraMissing;
   return {
     analysis_id: a.analysis_id,
     project_title: a.project_title,

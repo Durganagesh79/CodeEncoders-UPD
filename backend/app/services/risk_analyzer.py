@@ -94,6 +94,33 @@ def analyze_scope_risks(
                 Priority.MEDIUM,
                 "Document explicit QA checks, supported devices, and sign-off steps in the brief.",
             )
+        elif "detailed functional" in lower or "primary purpose" in lower or "endpoint" in lower:
+            add_risk(
+                "Core functional scope undefined",
+                None,
+                "Key user workflows, core domain purpose, or required API endpoints were not specified.",
+                "Engineering effort and feature priorities cannot be reliably estimated or implemented.",
+                Priority.HIGH,
+                "Run a short discovery session to list mandatory release features before quoting.",
+            )
+        elif "budget" in lower:
+            add_risk(
+                "Project budget range unspecified",
+                None,
+                "No budget envelope or milestone funding constraint was stated in the request.",
+                "Recommended architecture or feature tiers may exceed the client's budget expectations.",
+                Priority.MEDIUM,
+                "Confirm a target budget bracket or phased MVP budget before finalizing technical architecture.",
+            )
+        elif "technology" in lower or "hosting" in lower:
+            add_risk(
+                "Technology and hosting stack unspecified",
+                None,
+                "No preferred frameworks, CMS, database, or hosting environment were mentioned.",
+                "Deployment ownership, licensing costs, or team handoff expectations could misalign.",
+                Priority.MEDIUM,
+                "Confirm whether existing hosting/stack constraints apply or propose a standard stack in writing.",
+            )
 
     # Check vague terms for timeline / subjective design / security risks
     for term in vague_terms:
@@ -134,6 +161,45 @@ def analyze_scope_risks(
                 "Architecture choices and testing scope may be under- or over-engineered.",
                 Priority.MEDIUM,
                 "Agree on concrete benchmarks (e.g., expected user volume, auth method, or load target).",
+            )
+        elif any(k in lower for k in ("simple", "easy to use", "user-friendly")):
+            add_risk(
+                f'Ambiguous scope or usability wording ("{term.term}")',
+                linked_req,
+                f'The phrase "{term.evidence}" leaves feature complexity or priority workflows open to interpretation.',
+                "Scope creep or UX rework may occur if 'simple' is interpreted differently by client and developer.",
+                Priority.MEDIUM,
+                "List the exact core user actions and confirm what is out of scope for v1.",
+            )
+        elif any(k in lower for k in ("responsive", "mobile-friendly")):
+            add_risk(
+                f'Unspecified device and browser matrix ("{term.term}")',
+                linked_req,
+                f'The phrase "{term.evidence}" mentions mobile support without specifying target viewports or browsers.',
+                "QA testing gaps across specific tablets, phones, or older browsers may surface late.",
+                Priority.MEDIUM,
+                "Define supported viewport breakpoints and target browsers in the acceptance criteria.",
+            )
+        elif "high quality" in lower or "high-quality" in lower:
+            add_risk(
+                f'Subjective quality target ("{term.term}")',
+                linked_req,
+                f'The phrase "{term.evidence}" does not define measurable test coverage or QA standards.',
+                "Deliverable sign-off expectations may remain ambiguous.",
+                Priority.MEDIUM,
+                "Specify required automated tests, accessibility targets, and UAT sign-off rules.",
+            )
+
+    # Flag any requirements whose AI quotation failed substring validation and require human review
+    for req in requirements:
+        if req.needs_review:
+            add_risk(
+                f'Unverified AI extraction requires review ("{req.item}")',
+                req.id,
+                "The AI output for this item lacked an exact verbatim quote in the original client request and was automatically downgraded from confirmed scope.",
+                "Treating unverified extractions as agreed scope could introduce hallucinated commitments.",
+                Priority.HIGH,
+                "Verify directly against the original client text or confirm with the client before adding to agreed scope.",
             )
 
     severity_rank = {Priority.HIGH: 0, Priority.MEDIUM: 1, Priority.LOW: 2}

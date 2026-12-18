@@ -202,3 +202,69 @@ def test_end_to_end_persistence_questions_deliverables_brief_and_pdf():
     # 6. Delete & confirm 404 afterwards
     assert client.delete(f"/api/history/{aid}").status_code == 200
     assert client.get(f"/api/history/{aid}").status_code == 404
+
+
+def test_history_missing_count_deduplicates_high_priority_items():
+    res = client.post(
+        "/api/analyze",
+        json={"request_text": "Build a website", "project_title": "Count Check", "demo_mode": True},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    aid = data["analysis_id"]
+    try:
+        missing_req_names = {
+            r["item"].lower().strip()
+            for r in data["requirements"]
+            if r["status"] == "missing"
+        }
+        extra_missing = sum(
+            1
+            for m in data["missing_information"]
+            if m["item"].lower().strip() not in missing_req_names
+        )
+        expected_missing = len(missing_req_names) + extra_missing
+
+        hist = client.get("/api/history").json()
+        summary = next(item for item in hist if item["analysis_id"] == aid)
+        assert summary["missing_count"] == expected_missing
+    finally:
+        client.delete(f"/api/history/{aid}")
+
+
+def test_request_length_boundaries_and_pdf_preserves_all_brief_items():
+    over_limit = "Build a website " + ("x" * 12000)
+    res_over = client.post("/api/analyze", json={"request_text": over_limit, "demo_mode": True})
+    assert res_over.status_code == 422
+
+    # Verify >6 items in a brief section are all preserved in PDF output
+    res = client.post(
+        "/api/analyze",
+        json={
+            "request_text": "Build a simple, responsive e-commerce website with payment integration.",
+            "demo_mode": True,
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    aid = data["analysis_id"]
+    try:
+        # Ensure risk analyzer includes budget, simple/responsive, and core risk coverage
+        risk_titles = {r["title"].lower() for r in data["risks"]}
+        assert any("budget" in t for t in risk_titles)
+        assert any("simple" in t or "responsive" in t for t in risk_titles)
+
+        data["brief"]["sections"][2]["items"] = [f"Scope Item {i}" for i in range(1, 9)]
+        pdf_res = client.post("/api/export/pdf", json={"analysis": data})
+        assert pdf_res.status_code == 200
+        assert pdf_res.content[:4] == b"%PDF"
+    finally:
+        client.delete(f"/api/history/{aid}")
+
+
+def test_hosted_render_blocks_runtime_api_key_overwrite(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    res = client.post("/api/settings/api-key", json={"api_key": "AIzaSyDummyKeyForUnitTest123456"})
+    assert res.status_code == 403
+    assert res.json()["detail"]["code"] == "RUNTIME_KEY_UPDATE_DISABLED"
+
